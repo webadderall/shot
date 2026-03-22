@@ -129,9 +129,14 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Disable updater artifacts for unsigned builds
-        if: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY == '' }}
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
+          if [[ -n "$TAURI_SIGNING_PRIVATE_KEY" ]]; then
+            exit 0
+          fi
+
           node <<'NODE'
           const fs = require('fs');
           const filePath = 'src-tauri/tauri.conf.json';
