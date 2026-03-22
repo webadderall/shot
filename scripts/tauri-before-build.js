@@ -27,8 +27,27 @@ const { npmCmd } = (() => {
   }
 })();
 
+const normalizeChildEnv = (baseEnv) => {
+  if (process.platform !== 'win32') return baseEnv;
+
+  const normalized = {};
+  for (const [key, value] of Object.entries(baseEnv)) {
+    if (value == null) continue;
+    const normalizedKey = key.toLowerCase() === 'path' ? 'Path' : key;
+    normalized[normalizedKey] = String(value);
+  }
+  return normalized;
+};
+
+const childEnv = normalizeChildEnv(env);
+
 function run(cmd, args, onClose) {
-  const proc = spawn(cmd, args, { stdio: 'inherit', env, shell: false });
+  const needsShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd);
+  const proc = spawn(cmd, args, {
+    stdio: 'inherit',
+    env: childEnv,
+    shell: needsShell,
+  });
   proc.on('close', code => onClose(code));
 }
 
