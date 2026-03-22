@@ -121,7 +121,7 @@ jobs:
             if [[ -n "$resolved_args" ]]; then
               resolved_args+=" "
             fi
-            resolved_args+='--config {"bundle":{"createUpdaterArtifacts":false}}'
+            resolved_args+='--config .github/tauri.no-updater.json'
           else
             include_updater_json=true
           fi
