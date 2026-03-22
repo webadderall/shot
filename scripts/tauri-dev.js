@@ -11,7 +11,8 @@ const { resolveWindowsTauriArgs } = require('../platform/windows/node/vsDevCmd')
 const isMac = process.platform === 'darwin';
 const env = { ...process.env };
 const pathKey = pathKeyForEnv(env);
-const forwardedArgs = process.argv.slice(2);
+const rawForwardedArgs = process.argv.slice(2);
+const forwardedArgs = rawForwardedArgs[0] === '--' ? rawForwardedArgs.slice(1) : rawForwardedArgs;
 
 ensureCargoBinInPath(env);
 

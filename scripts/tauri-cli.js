@@ -4,6 +4,7 @@ const path = require('path');
 
 const command = process.argv[2];
 const forwardedArgs = process.argv.slice(3);
+const normalizedForwardedArgs = forwardedArgs[0] === '--' ? forwardedArgs.slice(1) : forwardedArgs;
 
 const scriptByCommand = {
   build: 'tauri-build.js',
@@ -17,7 +18,7 @@ if (!scriptByCommand[command]) {
 }
 
 const scriptPath = path.resolve(__dirname, scriptByCommand[command]);
-const child = spawn(process.execPath, [scriptPath, ...forwardedArgs], {
+const child = spawn(process.execPath, [scriptPath, ...normalizedForwardedArgs], {
   stdio: 'inherit',
   env: process.env,
 });
