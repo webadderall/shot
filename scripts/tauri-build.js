@@ -26,7 +26,7 @@ try {
   }
 } catch {}
 
-if (isMac) {
+if (isMac && !isGitHubActions) {
   applyMacTauriEnv(env, { logPrefix: 'tauri-build' });
 }
 
