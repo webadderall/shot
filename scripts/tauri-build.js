@@ -9,6 +9,7 @@ const { applyMacTauriEnv } = require('../platform/macos/node/tauriEnv');
 const { resolveWindowsTauriArgs } = require('../platform/windows/node/vsDevCmd');
 
 const isMac = process.platform === 'darwin';
+const isGitHubActions = String(process.env.GITHUB_ACTIONS || '').toLowerCase() === 'true';
 const env = { ...process.env };
 const pathKey = pathKeyForEnv(env);
 const forwardedArgs = process.argv.slice(2);
@@ -29,31 +30,33 @@ if (isMac) {
   applyMacTauriEnv(env, { logPrefix: 'tauri-build' });
 }
 
-// Keep common build artifacts on the workspace volume when possible.
-// This avoids filling the system disk during Rust/Cargo compilation.
-try {
-  const repoRoot = path.resolve(__dirname, '..');
-  const tmpDir = path.resolve(repoRoot, 'build-temp', 'shotstyle-tmp');
-  const cargoTargetDir = (() => {
-    const override = String(env.SHOTSTYLE_CARGO_TARGET_DIR || '').trim();
-    if (override) return path.resolve(override);
-    const useApfsTarget = String(env.SHOTSTYLE_USE_APFS_CARGO || '').trim() === '1';
-    if (useApfsTarget) {
-      const apfsTarget = ensureMacCargoTargetOnApfs({ repoRoot, logPrefix: 'tauri-build' });
-      if (apfsTarget) return apfsTarget;
-    }
-    return path.resolve(repoRoot, 'build-temp', 'cargo-target');
-  })();
+// Keep common build artifacts on the workspace volume when possible for local builds.
+// CI release jobs should use Tauri's default target layout so the action can locate bundles.
+if (!isGitHubActions) {
+  try {
+    const repoRoot = path.resolve(__dirname, '..');
+    const tmpDir = path.resolve(repoRoot, 'build-temp', 'shotstyle-tmp');
+    const cargoTargetDir = (() => {
+      const override = String(env.SHOTSTYLE_CARGO_TARGET_DIR || '').trim();
+      if (override) return path.resolve(override);
+      const useApfsTarget = String(env.SHOTSTYLE_USE_APFS_CARGO || '').trim() === '1';
+      if (useApfsTarget) {
+        const apfsTarget = ensureMacCargoTargetOnApfs({ repoRoot, logPrefix: 'tauri-build' });
+        if (apfsTarget) return apfsTarget;
+      }
+      return path.resolve(repoRoot, 'build-temp', 'cargo-target');
+    })();
 
-  fs.mkdirSync(tmpDir, { recursive: true });
-  fs.mkdirSync(cargoTargetDir, { recursive: true });
+    fs.mkdirSync(tmpDir, { recursive: true });
+    fs.mkdirSync(cargoTargetDir, { recursive: true });
 
-  env.TMPDIR = env.TMPDIR || tmpDir;
-  env.CARGO_TARGET_DIR = env.CARGO_TARGET_DIR || cargoTargetDir;
+    env.TMPDIR = env.TMPDIR || tmpDir;
+    env.CARGO_TARGET_DIR = env.CARGO_TARGET_DIR || cargoTargetDir;
 
-  console.log(`[tauri-build] TMPDIR=${env.TMPDIR}`);
-  console.log(`[tauri-build] CARGO_TARGET_DIR=${env.CARGO_TARGET_DIR}`);
-} catch {}
+    console.log(`[tauri-build] TMPDIR=${env.TMPDIR}`);
+    console.log(`[tauri-build] CARGO_TARGET_DIR=${env.CARGO_TARGET_DIR}`);
+  } catch {}
+}
 
 // Work around macOS AppleDouble sidecar files on non-APFS volumes (exFAT/SMB).
 const appleDoubleScrubber = (() => {
