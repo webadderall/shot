@@ -375,7 +375,7 @@ pub fn setup_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 pub fn setup_tray(app: &tauri::App) -> Result<(), tauri::Error> {
   #[cfg(desktop)]
   {
-    use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem};
+    use tauri::menu::{MenuBuilder, MenuItemBuilder};
     use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 
     // Keep the app running in the menu bar (tray) when the window is closed.
@@ -397,7 +397,7 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), tauri::Error> {
 
       menu
         .separator()
-        .item(&PredefinedMenuItem::quit(app, Some("Quit"))?)
+        .item(&MenuItemBuilder::with_id("tray-quit", "Quit").build(app)?)
         .build()?
     };
 
@@ -409,6 +409,7 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), tauri::Error> {
     let _tray = TrayIconBuilder::new()
       .menu(&tray_menu)
       .icon(icon)
+      .tooltip("shot.style")
       .on_menu_event(|app, event| {
         match event.id().as_ref() {
           "tray-show" => {
@@ -421,11 +422,14 @@ pub fn setup_tray(app: &tauri::App) -> Result<(), tauri::Error> {
               let _ = crate::capture::open_capture_overlay(&app, None);
             });
           }
+          "tray-quit" => {
+            app.exit(0);
+          }
           _ => {}
         }
       })
       .on_tray_icon_event(|tray, event| {
-        if let TrayIconEvent::Click { .. } = event {
+        if let TrayIconEvent::DoubleClick { .. } = event {
           show_main_window_and_focus(&tray.app_handle());
         }
       })
@@ -453,6 +457,11 @@ pub fn handle_window_event(window: &tauri::Window, event: &WindowEvent) {
     if keep_in_tray {
       let _ = window.hide();
       api.prevent_close();
+    } else {
+      #[cfg(target_os = "windows")]
+      {
+        window.app_handle().exit(0);
+      }
     }
   }
 

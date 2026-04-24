@@ -48,7 +48,15 @@ const getCanvasCacheKey = (canvas) => {
 	}
 };
 
-const domToImageFilter = (node) => !(node?.classList && node.classList.contains('transform-overlay'));
+let _excludeAnnotationLayer = false;
+
+export const setExcludeAnnotationLayer = (value) => { _excludeAnnotationLayer = !!value; };
+
+const domToImageFilter = (node) => {
+	if (node?.classList && node.classList.contains('transform-overlay')) return false;
+	if (_excludeAnnotationLayer && node?.dataset?.shotstyleAnnotationLayer === '1') return false;
+	return true;
+};
 
 const waitForImagesReady = async (root, { timeoutMs = 2500 } = {}) => {
 	if (!root || typeof root.querySelectorAll !== 'function') return;
@@ -265,7 +273,7 @@ export const getNativeAwareBaseSize = (root) => {
 	};
 };
 
-export const computeCaptureScale = (element, { targetWidth, targetHeight } = {}) => {
+export const computeCaptureScale = (element, { targetWidth, targetHeight, exportScale } = {}) => {
 	const baseW = Math.max(1, Math.round(Number(element?.offsetWidth) || 1));
 	const baseH = Math.max(1, Math.round(Number(element?.offsetHeight) || 1));
 
@@ -278,7 +286,9 @@ export const computeCaptureScale = (element, { targetWidth, targetHeight } = {})
 		desired = Math.max(tw / baseW, th / baseH);
 	} else {
 		const nativeBase = getNativeAwareBaseSize(element);
-		desired = Math.max(nativeBase.w / baseW, nativeBase.h / baseH);
+		const nativeRatio = Math.max(nativeBase.w / baseW, nativeBase.h / baseH);
+		const userScale = Number(exportScale) || 0;
+		desired = userScale > 0 ? Math.max(nativeRatio, userScale) : nativeRatio;
 	}
 	const clamped = clamp(desired, 1, 6);
 	const quantized = Math.round(clamped * 64) / 64;

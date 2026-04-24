@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useI18n } from '../../../components/context/I18nContext'
 import { installTauriApi } from '../../../utils/platform/tauriApi'
 import { trimMacOsWindowScreenshotDataUrl } from '../../../utils/export/imageProcessor'
-import { copyImage as copyImageUtil, createExportableSnapshot, saveImageAdvanced, scaleAndEncodeBlob } from '../../../utils/export/imageProcessor'
+import { copyImage as copyImageUtil, compositeAnnotationsOnBlob, createExportableSnapshot, saveImageAdvanced, scaleAndEncodeBlob } from '../../../utils/export/imageProcessor'
 import { readFileAsDataUrlWithRetry } from '../../../utils/export/readFileAsDataUrlWithRetry'
 import { getJson, setJson } from '../../../utils/platform/safeStorage'
 import { formatExportErrorMessage, getDesktopApi } from '../AppHelpers'
@@ -23,7 +24,9 @@ export function useExportFunctions({
   setTransform,
   setAnnotationTool,
   rootFocusRef,
+  annotationActionsRef,
 }) {
+  const { t } = useI18n()
   const [exportFolderPath, setExportFolderPath] = useState(() => {
     try {
       return getJson('uiExp.exportFolderPath', null)
@@ -52,15 +55,15 @@ export function useExportFunctions({
     if (!api?.pickDirectory) return null
     let picked = null
     try {
-      picked = await api.pickDirectory({ title: 'Choose export folder' })
+      picked = await api.pickDirectory({ title: t('settingsSavingToFolder') })
     } catch (e) {
-      pushToast(`Failed to pick folder: ${e?.message || String(e)}`, { variant: 'error', durationMs: 3500 })
+      pushToast(`${t('exportFolderPickFailed')}: ${e?.message || String(e)}`, { variant: 'error', durationMs: 3500 })
       return null
     }
     if (picked) {
       try { setJson('uiExp.exportFolderPath', picked) } catch {}
       setExportFolderPath(picked)
-      pushToast('Export folder set', { variant: 'success' })
+      pushToast(t('exportFolderSet'), { variant: 'success' })
       return picked
     }
     return null
@@ -102,7 +105,7 @@ export function useExportFunctions({
     await runWithFrozenPreview(async () => {
       try {
         if (!blob?.src) {
-          pushToast('Nothing to export yet', { variant: 'error' })
+          pushToast(t('nothingToExport'), { variant: 'error' })
           return
         }
 
@@ -113,12 +116,23 @@ export function useExportFunctions({
         const exportEl = getExportElement()
         if (!exportEl) return
 
-        const snapshotBlob = await createExportableSnapshot(exportEl, { editorOptions: imageOptions })
+        const annotations = annotationActionsRef?.current?.getAnnotations?.()
+        const hasAnnotations = !!(annotations?.strokes?.length || annotations?.texts?.length)
 
-        let finalBlob = snapshotBlob
-        if (exportScale !== 1 || exportFormat !== 'png') {
+        const snapshotBlob = await createExportableSnapshot(exportEl, {
+          editorOptions: imageOptions,
+          hideAnnotations: hasAnnotations,
+          exportScale,
+        })
+
+        let composited = hasAnnotations
+          ? await compositeAnnotationsOnBlob(snapshotBlob, annotations, { penColor: imageOptions?.pen?.color })
+          : snapshotBlob
+
+        let finalBlob = composited
+        if (exportFormat !== 'png') {
           try {
-            finalBlob = await scaleAndEncodeBlob(snapshotBlob, { scale: exportScale, format: exportFormat, quality: exportQuality })
+            finalBlob = await scaleAndEncodeBlob(composited, { scale: 1, format: exportFormat, quality: exportQuality })
           } catch {}
         }
 
@@ -136,7 +150,7 @@ export function useExportFunctions({
         const fileName = buildDefaultExportFileName()
         if (api?.saveExportedImageToFolder) {
           await api.saveExportedImageToFolder({ dataUrl, folderPath: folder, fileName })
-          pushToast(`Saved: ${fileName}`, { variant: 'success' })
+          pushToast(`${t('settingsSavingImage')}: ${fileName}`, { variant: 'success' })
           if (generalSettings?.closeAfterSaveToFolder) {
             try { await (getDesktopApi()?.hideMainWindow?.() || appWindow?.hide?.()) } catch {}
           }
@@ -145,34 +159,38 @@ export function useExportFunctions({
 
         if (api?.saveExportedImage) {
           await api.saveExportedImage({ dataUrl, fileName })
-          pushToast(`Saved: ${fileName}`, { variant: 'success' })
+          pushToast(`${t('settingsSavingImage')}: ${fileName}`, { variant: 'success' })
           if (generalSettings?.closeAfterSaveToFolder) {
             try { await (getDesktopApi()?.hideMainWindow?.() || appWindow?.hide?.()) } catch {}
           }
           return
         }
 
-        pushToast('Save not available in this environment', { variant: 'error', durationMs: 3500 })
+        pushToast(t('saveNotAvailable'), { variant: 'error', durationMs: 3500 })
       } catch (e) {
         pushToast(formatExportErrorMessage('Save', e), { variant: 'error', durationMs: 4500 })
       }
     })
-  }, [appWindow, blob?.src, buildDefaultExportFileName, exportFolderPath, exportFormat, exportQuality, exportScale, generalSettings?.closeAfterSaveToFolder, imageOptions, pickExportFolder, pushToast, runWithFrozenPreview])
+  }, [annotationActionsRef, appWindow, blob?.src, buildDefaultExportFileName, exportFolderPath, exportFormat, exportQuality, exportScale, generalSettings?.closeAfterSaveToFolder, imageOptions, pickExportFolder, pushToast, runWithFrozenPreview])
 
   const copyOutput = useCallback(async () => {
     await runWithFrozenPreview(async () => {
       try {
         if (!blob?.src) {
-          pushToast('Nothing to copy yet', { variant: 'error' })
+          pushToast(t('nothingToCopy'), { variant: 'error' })
           return
         }
         const exportEl = getExportElement()
         if (!exportEl) {
-          pushToast('Nothing to copy yet', { variant: 'error' })
+          pushToast(t('nothingToCopy'), { variant: 'error' })
           return
         }
-        await copyImageUtil({ current: exportEl }, blob, imageOptions)
-        pushToast('Copied to clipboard', { variant: 'success' })
+        const annotations = annotationActionsRef?.current?.getAnnotations?.()
+        await copyImageUtil({ current: exportEl }, blob, imageOptions, {
+          annotations: annotations?.strokes?.length || annotations?.texts?.length ? annotations : null,
+          penColor: imageOptions?.pen?.color,
+        })
+        pushToast(t('copiedToClipboard'), { variant: 'success' })
         if (generalSettings?.closeAfterCopy) {
           try { await (getDesktopApi()?.hideMainWindow?.() || appWindow?.hide?.()) } catch {}
         }
@@ -180,28 +198,32 @@ export function useExportFunctions({
         pushToast(formatExportErrorMessage('Copy', e), { variant: 'error', durationMs: 4500 })
       }
     })
-  }, [appWindow, blob, generalSettings?.closeAfterCopy, imageOptions, pushToast, runWithFrozenPreview])
+  }, [annotationActionsRef, appWindow, blob, generalSettings?.closeAfterCopy, imageOptions, pushToast, runWithFrozenPreview])
 
   const saveOutput = useCallback(async () => {
     await runWithFrozenPreview(async () => {
       try {
         if (!blob?.src) {
-          pushToast('Nothing to save yet', { variant: 'error' })
+          pushToast(t('nothingToSave'), { variant: 'error' })
           return
         }
         const exportEl = getExportElement()
         if (!exportEl) {
-          pushToast('Nothing to save yet', { variant: 'error' })
+          pushToast(t('nothingToSave'), { variant: 'error' })
           return
         }
         const fileName = buildDefaultExportFileName()
+        const annotations = annotationActionsRef?.current?.getAnnotations?.()
         await saveImageAdvanced({ current: exportEl }, blob, {
           fileName,
           scale: exportScale,
           format: exportFormat,
           quality: exportQuality,
-        }, imageOptions)
-        pushToast(`Saved: ${fileName}`, { variant: 'success' })
+        }, imageOptions, {
+          annotations: annotations?.strokes?.length || annotations?.texts?.length ? annotations : null,
+          penColor: imageOptions?.pen?.color,
+        })
+        pushToast(`${t('settingsSavingImage')}: ${fileName}`, { variant: 'success' })
         if (generalSettings?.closeAfterSave) {
           try { await (getDesktopApi()?.hideMainWindow?.() || appWindow?.hide?.()) } catch {}
         }
@@ -209,7 +231,7 @@ export function useExportFunctions({
         pushToast(formatExportErrorMessage('Save', e), { variant: 'error', durationMs: 4500 })
       }
     })
-  }, [appWindow, blob, buildDefaultExportFileName, exportFormat, exportQuality, exportScale, generalSettings?.closeAfterSave, imageOptions, pushToast, runWithFrozenPreview])
+  }, [annotationActionsRef, appWindow, blob, buildDefaultExportFileName, exportFormat, exportQuality, exportScale, generalSettings?.closeAfterSave, imageOptions, pushToast, runWithFrozenPreview])
 
   const applyCapturedSource = useCallback(async (src, { shouldFocus = true } = {}) => {
     if (!src || typeof src !== 'string') return
@@ -241,7 +263,7 @@ export function useExportFunctions({
       await installTauriApi()
       const api = window?.tauriAPI
       if (!api?.captureScreenshotToFile) {
-        pushToast('Take screenshot is available in the desktop app', { variant: 'error', durationMs: 3600 })
+        pushToast(t('screenshotDesktopOnly'), { variant: 'error', durationMs: 3600 })
         return
       }
 
@@ -261,7 +283,7 @@ export function useExportFunctions({
         }
       }
     } catch (e) {
-      pushToast(`Take screenshot failed: ${e?.message || String(e)}`, { variant: 'error', durationMs: 4200 })
+      pushToast(`${t('screenshotFailed')}: ${e?.message || String(e)}`, { variant: 'error', durationMs: 4200 })
     }
   }, [applyCapturedSource, pushToast])
 
